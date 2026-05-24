@@ -137,10 +137,15 @@ function buildEstimate(logs: LogEntry[]): EstimateResult {
   const fit = linearRegression(points.map((point) => ({ x: point.x, y: point.y })));
   const hasEnoughData = points.length >= 3;
   const hasPositiveSlope = fit !== null && fit.slope > 0;
-  const isValid = hasEnoughData && hasPositiveSlope;
-  const tdee = isValid ? roundToNearestTen(-fit.intercept / fit.slope) : null;
+  // -intercept/slope can land at a negative or absurd value when every logged
+  // week is on the same side of maintenance. Treat those as "too noisy" too.
+  const rawTdee = fit && fit.slope !== 0 ? -fit.intercept / fit.slope : null;
+  const hasPlausibleTdee =
+    rawTdee !== null && Number.isFinite(rawTdee) && rawTdee > 0;
+  const isValid = hasEnoughData && hasPositiveSlope && hasPlausibleTdee;
+  const tdee = isValid && rawTdee !== null ? roundToNearestTen(rawTdee) : null;
   const invalidSubtitle =
-    hasEnoughData && fit !== null && fit.slope <= 0
+    hasEnoughData && fit !== null && !(hasPositiveSlope && hasPlausibleTdee)
       ? "Data is too noisy to estimate; keep logging for a clearer trend"
       : "Need at least 3 weeks of paired calorie + weight data";
 
