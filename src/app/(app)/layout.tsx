@@ -4,7 +4,7 @@ import { LogCacheProvider } from "@/components/log-cache-provider";
 import { PwaInstallPrompt } from "@/components/pwa-install-prompt";
 import { UserPrefsProvider } from "@/components/user-prefs-provider";
 import { WoodlandThemeProvider } from "@/components/woodland-theme-provider";
-import { BarChart2, History, PenLine, Shield, User } from "lucide-react";
+import { Apple, BarChart2, History, PenLine, Shield, TrendingUp, User } from "lucide-react";
 import { ADMIN_UUID } from "@/app/lib/constants";
 import Link from "next/link";
 import { getSession } from "@/app/lib/modules/auth";
@@ -62,6 +62,20 @@ export default async function AppLayout({
               >
                 <BarChart2 className="h-4 w-4" aria-hidden />
                 <span className="hidden sm:inline">Dashboard</span>
+              </Link>
+              <Link
+                href="/maintenance"
+                className="flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-foreground hover:bg-accent"
+              >
+                <TrendingUp className="h-4 w-4" aria-hidden />
+                <span className="hidden sm:inline">Maintenance</span>
+              </Link>
+              <Link
+                href="/diet-quality"
+                className="flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-foreground hover:bg-accent"
+              >
+                <Apple className="h-4 w-4" aria-hidden />
+                <span className="hidden sm:inline">Diet quality</span>
               </Link>
               <Link
                 href="/profile"
