@@ -6,7 +6,6 @@ import {
   bucketByGranularity,
   computeWindowStats,
   filterByRange,
-  RANGE_LABELS,
   RANGE_TO_GRANULARITY,
   type LogShape,
 } from "@/app/lib/utils/aggregation";
@@ -24,7 +23,6 @@ export type LogEntry = LogShape & {
 type StatsViewProps = {
   logs: LogEntry[];
   fetching: boolean;
-  title?: string;
 };
 
 function formatDecimal(value: number | null): string {
@@ -55,7 +53,7 @@ function formatWeightRange(
   return `${displayMin.toFixed(1)}–${displayMax.toFixed(1)} ${unit} range`;
 }
 
-export function StatsView({ logs, fetching, title }: StatsViewProps) {
+export function StatsView({ logs, fetching }: StatsViewProps) {
   const [active, setActive] = useState<Set<Metric>>(
     new Set<Metric>(["weight", "calories"]),
   );
@@ -85,20 +83,8 @@ export function StatsView({ logs, fetching, title }: StatsViewProps) {
     stats.weightMax,
     weightUnit,
   );
-  const rangeDescription =
-    range === "ALL" ? "all time" : `last ${RANGE_LABELS[range]}`;
-
   return (
     <div className="space-y-6">
-      {title && (
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            {stats.count} entries · {rangeDescription}
-          </p>
-        </div>
-      )}
-
       <RangeSelector value={range} onChange={setRange} />
 
       {fetching ? (
