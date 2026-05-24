@@ -100,12 +100,27 @@ export function Charts({
   });
 
   const weightColor = "hsl(var(--primary))";
+  const hasWeeklyLabels = rows.some((row) => row.label.includes(" – "));
 
   return (
     <ResponsiveContainer width="100%" height={300}>
-      <LineChart data={rows} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
+      <LineChart
+        data={rows}
+        margin={{ top: 5, right: 10, left: -20, bottom: hasWeeklyLabels ? 28 : 0 }}
+      >
         <CartesianGrid strokeDasharray="4 4" className="stroke-border" />
-        <XAxis dataKey="label" tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
+        <XAxis
+          dataKey="label"
+          tick={{ fontSize: 11 }}
+          axisLine={false}
+          tickLine={false}
+          angle={hasWeeklyLabels ? -30 : 0}
+          dx={hasWeeklyLabels ? 10 : 0}
+          height={hasWeeklyLabels ? 54 : undefined}
+          interval="preserveStartEnd"
+          minTickGap={hasWeeklyLabels ? 18 : 5}
+          textAnchor={hasWeeklyLabels ? "end" : "middle"}
+        />
         <YAxis domain={[0, 100]} hide />
 
         <Tooltip

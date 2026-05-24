@@ -1,4 +1,8 @@
 import { macrosToCalories } from "@/app/lib/utils/calories";
+import {
+  formatWeekRange,
+  isoWeekStart,
+} from "@/app/lib/utils/week-format";
 
 export const RANGE_IDS = ["7D", "1M", "6M", "YTD", "1Y", "ALL"] as const;
 export type Range = (typeof RANGE_IDS)[number];
@@ -34,6 +38,7 @@ export type LogShape = {
 export type BucketRow = {
   label: string;
   date: string;
+  weekStart?: string;
   weight: number | null;
   carbs: number | null;
   protein: number | null;
@@ -56,6 +61,7 @@ export type WindowStats = {
 type BucketAccumulator = {
   label: string;
   date: string;
+  weekStart?: string;
   weights: (number | null)[];
   carbs: (number | null)[];
   protein: (number | null)[];
@@ -119,6 +125,11 @@ export function isoWeekLabel(dateStr: string): string {
   return `W${weekNum} '${String(d.getFullYear()).slice(2)}`;
 }
 
+/** Weekly date range label helper, e.g. "Mar 30 – Apr 5". */
+export function weeklyDateLabel(dateStr: string, today?: Date): string {
+  return formatWeekRange(isoWeekStart(dateStr), today);
+}
+
 /** Monthly label helper, e.g. "Mar '26". */
 export function isoMonthLabel(dateStr: string): string {
   const [year, month] = dateStr.split("-");
@@ -165,17 +176,19 @@ export function bucketByGranularity(
   const buckets = new Map<string, BucketAccumulator>();
 
   for (const log of [...logs].sort((a, b) => a.date.localeCompare(b.date))) {
+    const weekStart =
+      granularity === "weekly" ? isoWeekStart(log.date) : undefined;
     const key =
       granularity === "daily"
         ? log.date
         : granularity === "weekly"
-          ? isoWeekLabel(log.date)
+          ? (weekStart ?? log.date)
           : log.date.slice(0, 7);
     const label =
       granularity === "daily"
         ? fmtDay(log.date)
         : granularity === "weekly"
-          ? isoWeekLabel(log.date)
+          ? formatWeekRange(weekStart ?? log.date)
           : isoMonthLabel(log.date);
     const existing = buckets.get(key);
     const bucket =
@@ -183,6 +196,7 @@ export function bucketByGranularity(
       {
         label,
         date: log.date,
+        weekStart,
         weights: [],
         carbs: [],
         protein: [],
@@ -201,6 +215,7 @@ export function bucketByGranularity(
   return Array.from(buckets.values()).map((bucket) => ({
     label: bucket.label,
     date: bucket.date,
+    ...(bucket.weekStart != null ? { weekStart: bucket.weekStart } : {}),
     weight: avgNum(bucket.weights),
     carbs: avgNum(bucket.carbs),
     protein: avgNum(bucket.protein),

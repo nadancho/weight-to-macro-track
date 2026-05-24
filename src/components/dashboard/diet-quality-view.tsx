@@ -11,10 +11,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Bar,
+  BarChart,
   CartesianGrid,
-  ComposedChart,
   Legend,
-  Line,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -22,10 +21,9 @@ import {
 } from "recharts";
 
 const SERIES = [
-  { key: "proteinKcal", label: "Protein kcal", color: "#34d399" },
-  { key: "carbsKcal", label: "Carbs kcal", color: "#60a5fa" },
-  { key: "fatKcal", label: "Fat kcal", color: "#fbbf24" },
-  { key: "proteinG", label: "Protein g", color: "#f472b6" },
+  { key: "proteinKcal", label: "Protein", color: "#34d399" },
+  { key: "carbsKcal", label: "Carbs", color: "#60a5fa" },
+  { key: "fatKcal", label: "Fat", color: "#fbbf24" },
 ] as const;
 
 const CHART_DESCRIPTION_ID = "diet-quality-chart-description";
@@ -79,13 +77,20 @@ function DietQualityTooltip({
     <div className="min-w-48 rounded-lg border border-border bg-card px-3 py-2 text-sm text-card-foreground shadow-md">
       <p className="mb-2 font-medium">{week.weekLabel}</p>
       <div className="space-y-1 text-muted-foreground">
-        <p>Protein: {formatKcal(week.proteinKcal)}</p>
-        <p>Carbs: {formatKcal(week.carbsKcal)}</p>
-        <p>Fat: {formatKcal(week.fatKcal)}</p>
-        <p className="pt-1 text-foreground">
+        <p>
+          Protein: {formatKcal(week.proteinKcal)} &middot;{" "}
+          {formatGrams(week.proteinG)}
+        </p>
+        <p>
+          Carbs: {formatKcal(week.carbsKcal)} &middot;{" "}
+          {formatGrams(week.carbsG)}
+        </p>
+        <p>
+          Fat: {formatKcal(week.fatKcal)} &middot; {formatGrams(week.fatG)}
+        </p>
+        <p className="border-t border-border pt-2 text-foreground">
           Total: {formatKcal(week.totalKcal)}
         </p>
-        <p className="text-foreground">Protein: {formatGrams(week.proteinG)}</p>
       </div>
     </div>
   );
@@ -118,7 +123,8 @@ export function DietQualityView({ logs, fetching }: DietQualityViewProps) {
           >
             <p id={CHART_DESCRIPTION_ID} className="sr-only">
               Stacked bars compare average daily calories from protein, carbs,
-              and fat by week. A pink line overlays average daily protein grams.
+              and fat by week. Hover details include average daily grams for
+              each macro.
             </p>
             <table className="sr-only">
               <caption>Weekly diet quality data</caption>
@@ -130,6 +136,8 @@ export function DietQualityView({ logs, fetching }: DietQualityViewProps) {
                   <th scope="col">Fat calories</th>
                   <th scope="col">Total calories</th>
                   <th scope="col">Protein grams</th>
+                  <th scope="col">Carbs grams</th>
+                  <th scope="col">Fat grams</th>
                 </tr>
               </thead>
               <tbody>
@@ -141,15 +149,17 @@ export function DietQualityView({ logs, fetching }: DietQualityViewProps) {
                     <td>{formatKcal(week.fatKcal)}</td>
                     <td>{formatKcal(week.totalKcal)}</td>
                     <td>{formatGrams(week.proteinG)}</td>
+                    <td>{formatGrams(week.carbsG)}</td>
+                    <td>{formatGrams(week.fatG)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
             <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart
+              <BarChart
                 accessibilityLayer
                 data={chartData}
-                margin={{ top: 12, right: 4, bottom: 8, left: 0 }}
+                margin={{ top: 12, right: 4, bottom: 30, left: 0 }}
               >
                 <CartesianGrid
                   strokeDasharray="3 3"
@@ -161,12 +171,15 @@ export function DietQualityView({ logs, fetching }: DietQualityViewProps) {
                   axisLine={false}
                   tickLine={false}
                   interval="preserveStartEnd"
-                  minTickGap={14}
+                  minTickGap={18}
+                  angle={-30}
+                  dx={10}
+                  height={58}
+                  textAnchor="end"
                   tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }}
                   tickMargin={8}
                 />
                 <YAxis
-                  yAxisId="kcal"
                   axisLine={false}
                   tickLine={false}
                   tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }}
@@ -175,57 +188,35 @@ export function DietQualityView({ logs, fetching }: DietQualityViewProps) {
                   }
                   width={52}
                 />
-                <YAxis
-                  yAxisId="protein"
-                  orientation="right"
-                  axisLine={false}
-                  tickLine={false}
-                  tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }}
-                  tickFormatter={(value: number) => `${Math.round(value)}g`}
-                  width={44}
-                />
                 <Tooltip
                   cursor={{ fill: "hsl(var(--muted))", opacity: 0.35 }}
                   content={<DietQualityTooltip />}
                 />
                 <Legend content={<DietQualityLegend />} />
                 <Bar
-                  yAxisId="kcal"
                   dataKey="proteinKcal"
-                  name="Protein kcal"
+                  name="Protein"
                   stackId="macroKcal"
                   fill="#34d399"
                   radius={[0, 0, 4, 4]}
                   maxBarSize={48}
                 />
                 <Bar
-                  yAxisId="kcal"
                   dataKey="carbsKcal"
-                  name="Carbs kcal"
+                  name="Carbs"
                   stackId="macroKcal"
                   fill="#60a5fa"
                   maxBarSize={48}
                 />
                 <Bar
-                  yAxisId="kcal"
                   dataKey="fatKcal"
-                  name="Fat kcal"
+                  name="Fat"
                   stackId="macroKcal"
                   fill="#fbbf24"
                   radius={[4, 4, 0, 0]}
                   maxBarSize={48}
                 />
-                <Line
-                  yAxisId="protein"
-                  type="monotone"
-                  dataKey="proteinG"
-                  name="Protein g"
-                  stroke="#f472b6"
-                  strokeWidth={2.5}
-                  dot={{ r: 3, strokeWidth: 2, fill: "hsl(var(--background))" }}
-                  activeDot={{ r: 5 }}
-                />
-              </ComposedChart>
+              </BarChart>
             </ResponsiveContainer>
           </div>
         )}

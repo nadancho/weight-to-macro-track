@@ -8,6 +8,7 @@ import {
   isoWeekLabel,
   type LogShape,
   rangeStartDate,
+  weeklyDateLabel,
 } from "@/app/lib/utils/aggregation";
 
 const TODAY = new Date(2026, 4, 24);
@@ -98,20 +99,22 @@ describe("bucketByGranularity", () => {
     ]);
   });
 
-  it("groups weekly rows by the existing isoWeekLabel behavior", () => {
+  it("groups weekly rows by ISO week start and labels them as date ranges", () => {
     const rows = bucketByGranularity(
       [
         log("2026-04-28", { weight: null, carbs_g: 70, protein_g: 30, fat_g: null }),
         log("2026-04-27", { weight: 200, carbs_g: 50, protein_g: null, fat_g: null }),
         log("2026-05-03", { weight: null, carbs_g: null, protein_g: null, fat_g: null }),
+        log("2026-05-04", { weight: 202, carbs_g: 80, protein_g: 40, fat_g: 10 }),
       ],
       "weekly",
     );
 
     expect(rows).toEqual([
       {
-        label: "W17 '26",
+        label: "Apr 27 – May 3",
         date: "2026-04-27",
+        weekStart: "2026-04-27",
         weight: 200,
         carbs: 60,
         protein: 30,
@@ -119,15 +122,24 @@ describe("bucketByGranularity", () => {
         calories: 300,
       },
       {
-        label: "W18 '26",
-        date: "2026-05-03",
-        weight: null,
-        carbs: null,
-        protein: null,
-        fat: null,
-        calories: null,
+        label: "May 4 – 10",
+        date: "2026-05-04",
+        weekStart: "2026-05-04",
+        weight: 202,
+        carbs: 80,
+        protein: 40,
+        fat: 10,
+        calories: 570,
       },
     ]);
+  });
+
+  it("uses weekly bucket labels that are date ranges, not W-number strings", () => {
+    const rows = bucketByGranularity([log("2026-04-20")], "weekly");
+
+    expect(rows[0].label).toBe("Apr 20 – 26");
+    expect(rows[0].label).not.toMatch(/^W\d+/);
+    expect(weeklyDateLabel("2026-04-22", TODAY)).toBe("Apr 20 – 26");
   });
 
   it("groups monthly rows by YYYY-MM and averages non-null values", () => {

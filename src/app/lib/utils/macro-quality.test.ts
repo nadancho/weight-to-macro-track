@@ -13,9 +13,11 @@ describe("bucketMacrosByWeek", () => {
     ]);
 
     expect(result).toHaveLength(1);
-    expect(result[0].weekLabel).toBe("W17 '26");
-    expect(result[0].weekStart).toBe("2026-04-28");
+    expect(result[0].weekLabel).toBe("Apr 27 – May 3");
+    expect(result[0].weekStart).toBe("2026-04-27");
     expect(result[0].proteinG).toBe(110);
+    expect(result[0].carbsG).toBe(210);
+    expect(result[0].fatG).toBe(55);
     expect(result[0].proteinKcal).toBe(440);
     expect(result[0].carbsKcal).toBe(840);
     expect(result[0].fatKcal).toBe(495);
@@ -31,6 +33,8 @@ describe("bucketMacrosByWeek", () => {
 
     expect(result).toHaveLength(1);
     expect(result[0].proteinG).toBe(100);
+    expect(result[0].carbsG).toBe(150);
+    expect(result[0].fatG).toBe(40);
     expect(result[0].proteinKcal).toBe(400);
     expect(result[0].carbsKcal).toBe(600);
     expect(result[0].fatKcal).toBe(360);
@@ -44,6 +48,8 @@ describe("bucketMacrosByWeek", () => {
 
     expect(result).toHaveLength(1);
     expect(result[0].proteinG).toBe(125);
+    expect(result[0].carbsG).toBe(0);
+    expect(result[0].fatG).toBe(0);
     expect(result[0].proteinKcal).toBe(500);
     expect(result[0].carbsKcal).toBe(0);
     expect(result[0].fatKcal).toBe(0);
@@ -60,12 +66,12 @@ describe("bucketMacrosByWeek", () => {
 
     expect(result).toHaveLength(2);
     expect(result.map((week) => week.weekStart)).toEqual([
-      "2026-04-28",
-      "2026-05-05",
+      "2026-04-27",
+      "2026-05-04",
     ]);
   });
 
-  it("buckets a fixed set of boundary dates with the copied dashboard week logic", () => {
+  it("buckets a fixed set of boundary dates by local ISO week", () => {
     const result = bucketMacrosByWeek([
       { date: "2026-04-26", protein_g: 100, carbs_g: 100, fat_g: 10 },
       { date: "2026-04-27", protein_g: 120, carbs_g: 120, fat_g: 20 },
@@ -73,13 +79,29 @@ describe("bucketMacrosByWeek", () => {
       { date: "2026-05-04", protein_g: 160, carbs_g: 160, fat_g: 40 },
     ]);
 
-    expect(result).toHaveLength(2);
-    expect(result.map((week) => week.weekLabel)).toEqual(["W17 '26", "W18 '26"]);
-    expect(result.map((week) => week.weekStart)).toEqual([
-      "2026-04-26",
-      "2026-05-03",
+    expect(result).toHaveLength(3);
+    expect(result.map((week) => week.weekLabel)).toEqual([
+      "Apr 20 – 26",
+      "Apr 27 – May 3",
+      "May 4 – 10",
     ]);
-    expect(result.map((week) => week.proteinG)).toEqual([110, 150]);
+    expect(result.map((week) => week.weekStart)).toEqual([
+      "2026-04-20",
+      "2026-04-27",
+      "2026-05-04",
+    ]);
+    expect(result.map((week) => week.proteinG)).toEqual([100, 130, 160]);
+    expect(result.map((week) => week.carbsG)).toEqual([100, 130, 160]);
+    expect(result.map((week) => week.fatG)).toEqual([10, 25, 40]);
+  });
+
+  it("uses week labels that are date ranges, not W-number strings", () => {
+    const result = bucketMacrosByWeek([
+      { date: "2026-04-20", protein_g: 100, carbs_g: null, fat_g: null },
+    ]);
+
+    expect(result[0].weekLabel).toBe("Apr 20 – 26");
+    expect(result[0].weekLabel).not.toMatch(/^W\d+/);
   });
 
   it("includes weeks that have logs but no non-null macro entries", () => {
@@ -89,13 +111,15 @@ describe("bucketMacrosByWeek", () => {
 
     expect(result).toEqual([
       {
-        weekLabel: "W17 '26",
-        weekStart: "2026-04-28",
+        weekLabel: "Apr 27 – May 3",
+        weekStart: "2026-04-27",
         proteinKcal: 0,
         carbsKcal: 0,
         fatKcal: 0,
         totalKcal: 0,
         proteinG: 0,
+        carbsG: 0,
+        fatG: 0,
       },
     ]);
   });

@@ -1,26 +1,22 @@
-/** ISO week label: "W8 '26" */
-function isoWeekLabel(dateStr: string): string {
-  const d = new Date(dateStr);
-  const jan4 = new Date(d.getFullYear(), 0, 4);
-  const weekNum =
-    Math.ceil(
-      ((d.getTime() - jan4.getTime()) / 86400000 + jan4.getDay() + 1) / 7
-    );
-  return `W${weekNum} '${String(d.getFullYear()).slice(2)}`;
-}
+import {
+  formatWeekRange,
+  isoWeekStart,
+} from "@/app/lib/utils/week-format";
 
 const PROTEIN_KCAL_PER_GRAM = 4;
 const CARBS_KCAL_PER_GRAM = 4;
 const FAT_KCAL_PER_GRAM = 9;
 
 export type WeekMacroSummary = {
-  weekLabel: string;       // e.g. "W17 '26"
+  weekLabel: string;       // e.g. "Apr 20 – 26"
   weekStart: string;       // YYYY-MM-DD, for sorting
   proteinKcal: number;
   carbsKcal: number;
   fatKcal: number;
   totalKcal: number;       // sum of the three
   proteinG: number;        // avg daily protein in grams
+  carbsG: number;          // avg daily carbs in grams
+  fatG: number;            // avg daily fat in grams
 };
 
 type WeekBucket = {
@@ -40,13 +36,14 @@ export function bucketMacrosByWeek(
   const buckets = new Map<string, WeekBucket>();
 
   for (const log of logs) {
-    const weekLabel = isoWeekLabel(log.date);
-    let bucket = buckets.get(weekLabel);
+    const weekStart = isoWeekStart(log.date);
+    const weekLabel = formatWeekRange(weekStart);
+    let bucket = buckets.get(weekStart);
 
     if (bucket == null) {
       bucket = {
         weekLabel,
-        weekStart: log.date,
+        weekStart,
         proteinSum: 0,
         proteinCount: 0,
         carbsSum: 0,
@@ -54,11 +51,7 @@ export function bucketMacrosByWeek(
         fatSum: 0,
         fatCount: 0,
       };
-      buckets.set(weekLabel, bucket);
-    }
-
-    if (log.date < bucket.weekStart) {
-      bucket.weekStart = log.date;
+      buckets.set(weekStart, bucket);
     }
 
     if (log.protein_g != null) {
@@ -96,6 +89,8 @@ export function bucketMacrosByWeek(
         fatKcal,
         totalKcal: proteinKcal + carbsKcal + fatKcal,
         proteinG,
+        carbsG,
+        fatG,
       };
     })
     .sort((a, b) => a.weekStart.localeCompare(b.weekStart));

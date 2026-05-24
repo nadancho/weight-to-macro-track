@@ -3,21 +3,29 @@
 import { useMemo, useState } from "react";
 
 import { macrosToCalories } from "@/app/lib/utils/calories";
-import { linearRegression, type LinearFit } from "@/app/lib/utils/regression";
+import {
+  huberLinearRegression,
+  type RobustLinearFit,
+} from "@/app/lib/utils/regression";
+import {
+  formatWeekRange,
+  isoWeekStart,
+} from "@/app/lib/utils/week-format";
 import type { LogEntry } from "@/components/dashboard/stats-view";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
+  Area,
   CartesianGrid,
+  ComposedChart,
+  Line,
   ReferenceDot,
   ReferenceLine,
   ResponsiveContainer,
   Scatter,
-  ScatterChart,
   Tooltip,
   XAxis,
   YAxis,
-  type ReferenceLineSegment,
   type TooltipContentProps,
 } from "recharts";
 import type {
@@ -31,6 +39,9 @@ const LBS_TO_KG = 0.453592;
 // DB stores weight in lbs; convert to kg when requested
 const toDisplay = (lbs: number, unit: WeightUnit): number =>
   unit === "kg" ? Math.round(lbs * LBS_TO_KG * 10) / 10 : lbs;
+
+const toDisplayDelta = (lbs: number, unit: WeightUnit): number =>
+  unit === "kg" ? lbs * LBS_TO_KG : lbs;
 
 type MaintenancePoint = {
   x: number;
@@ -46,32 +57,29 @@ type MaintenanceChartDatum = MaintenancePoint & {
 type WeekBucket = {
   label: string;
   weekKey: string;
+  weekStart: string;
   calories: number[];
-  weights: { date: string; weight: number }[];
+  weights: number[];
 };
 
 type EstimateResult = {
   points: MaintenancePoint[];
-  fit: LinearFit | null;
+  fit: RobustLinearFit | null;
   tdee: number | null;
   isValid: boolean;
   invalidSubtitle: string;
+};
+
+type ConfidenceBandDatum = {
+  x: number;
+  y: number;
+  band: [number, number];
 };
 
 type MaintenanceViewProps = {
   logs: LogEntry[];
   fetching: boolean;
 };
-
-/** ISO week label: "W8 '26" */
-function isoWeekLabel(dateStr: string): string {
-  const d = new Date(dateStr);
-  const jan4 = new Date(d.getFullYear(), 0, 4);
-  const weekNum = Math.ceil(
-    ((d.getTime() - jan4.getTime()) / 86400000 + jan4.getDay() + 1) / 7,
-  );
-  return `W${weekNum} '${String(d.getFullYear()).slice(2)}`;
-}
 
 function hasMacro(log: LogEntry): boolean {
   return log.carbs_g != null || log.protein_g != null || log.fat_g != null;
@@ -83,17 +91,37 @@ function mean(values: number[]): number | undefined {
     : undefined;
 }
 
+function shiftLocalDate(dateStr: string, days: number): string {
+  const [year, month, day] = dateStr.split("-").map(Number);
+  const date = new Date(year, month - 1, day + days);
+  const shiftedYear = date.getFullYear();
+  const shiftedMonth = String(date.getMonth() + 1).padStart(2, "0");
+  const shiftedDay = String(date.getDate()).padStart(2, "0");
+  return `${shiftedYear}-${shiftedMonth}-${shiftedDay}`;
+}
+
+function buildTimeDecayWeights(count: number): number[] {
+  const halfLifeWeeks = 8;
+  const mostRecentIndex = count - 1;
+
+  return Array.from({ length: count }, (_, index) =>
+    Math.exp(-((mostRecentIndex - index) / halfLifeWeeks) * Math.log(2)),
+  );
+}
+
 function buildMaintenancePoints(logs: LogEntry[]): MaintenancePoint[] {
   const buckets = new Map<string, WeekBucket>();
 
   for (const log of [...logs].sort((a, b) => a.date.localeCompare(b.date))) {
-    const label = isoWeekLabel(log.date);
-    const weekKey = label;
+    const weekStart = isoWeekStart(log.date);
+    const label = formatWeekRange(weekStart);
+    const weekKey = weekStart;
     const bucket =
       buckets.get(weekKey) ??
       {
         label,
         weekKey,
+        weekStart,
         calories: [],
         weights: [],
       };
@@ -105,18 +133,31 @@ function buildMaintenancePoints(logs: LogEntry[]): MaintenancePoint[] {
     }
 
     if (log.weight != null) {
-      bucket.weights.push({ date: log.date, weight: log.weight });
+      bucket.weights.push(log.weight);
     }
 
     buckets.set(weekKey, bucket);
   }
 
-  return Array.from(buckets.values()).flatMap((bucket) => {
+  const sortedBuckets = Array.from(buckets.values()).sort((a, b) =>
+    a.weekStart.localeCompare(b.weekStart),
+  );
+  const averageWeightsByWeek = new Map(
+    sortedBuckets.flatMap((bucket) => {
+      const avgWeight = mean(bucket.weights);
+      return avgWeight == null ? [] : [[bucket.weekKey, avgWeight] as const];
+    }),
+  );
+
+  return sortedBuckets.flatMap((bucket) => {
     const avgCalories = mean(bucket.calories);
+    const avgWeight = averageWeightsByWeek.get(bucket.weekKey);
+    const previousAvgWeight = averageWeightsByWeek.get(
+      shiftLocalDate(bucket.weekStart, -7),
+    );
     const weightChange =
-      bucket.weights.length >= 2
-        ? bucket.weights[bucket.weights.length - 1].weight -
-          bucket.weights[0].weight
+      avgWeight != null && previousAvgWeight != null
+        ? avgWeight - previousAvgWeight
         : undefined;
 
     if (avgCalories == null || weightChange == null) return [];
@@ -138,9 +179,10 @@ function roundToNearestTen(value: number): number {
 
 function buildEstimate(logs: LogEntry[]): EstimateResult {
   const points = buildMaintenancePoints(logs);
-  const fit = linearRegression(
-    points.map((point) => ({ x: point.x, y: point.y })),
-  );
+  const regressionPoints = points.map((point) => ({ x: point.x, y: point.y }));
+  const fit = huberLinearRegression(regressionPoints, {
+    pointWeights: buildTimeDecayWeights(points.length),
+  });
   const hasEnoughData = points.length >= 3;
   const hasPositiveSlope = fit !== null && fit.slope > 0;
   // -intercept/slope can land at a negative or absurd value when every logged
@@ -200,7 +242,9 @@ function MaintenanceTooltip({
 }: TooltipContentProps<ValueType, NameType> & { unit: WeightUnit }) {
   if (!active || !payload || payload.length === 0) return null;
 
-  const datum: unknown = payload[0]?.payload;
+  const datum = payload
+    .map((item) => item.payload)
+    .find(isMaintenanceChartDatum);
   if (!isMaintenanceChartDatum(datum)) return null;
 
   return (
@@ -265,6 +309,50 @@ function WeightUnitToggle({
   );
 }
 
+function buildConfidenceBand(
+  points: MaintenancePoint[],
+  fit: RobustLinearFit,
+  xDomain: [number, number],
+  weightUnit: WeightUnit,
+): ConfidenceBandDatum[] {
+  const sumWeights = fit.weights.reduce((total, weight) => total + weight, 0);
+  if (sumWeights <= 0) return [];
+
+  const weightedMeanX =
+    points.reduce(
+      (total, point, index) => total + fit.weights[index] * point.x,
+      0,
+    ) / sumWeights;
+  const weightedSxx = points.reduce((total, point, index) => {
+    const xDelta = point.x - weightedMeanX;
+    return total + fit.weights[index] * xDelta * xDelta;
+  }, 0);
+
+  if (weightedSxx <= 0) return [];
+
+  const sampleCount = 25;
+  const xSpan = xDomain[1] - xDomain[0];
+
+  return Array.from({ length: sampleCount }, (_, index) => {
+    const x = xDomain[0] + (xSpan * index) / (sampleCount - 1);
+    const predictedLbs = fit.slope * x + fit.intercept;
+    const halfWidthLbs =
+      1.96 *
+      fit.residualSd *
+      Math.sqrt(
+        1 / sumWeights + ((x - weightedMeanX) * (x - weightedMeanX)) / weightedSxx,
+      );
+    const lower = toDisplayDelta(predictedLbs - halfWidthLbs, weightUnit);
+    const upper = toDisplayDelta(predictedLbs + halfWidthLbs, weightUnit);
+
+    return {
+      x,
+      y: toDisplayDelta(predictedLbs, weightUnit),
+      band: [lower, upper],
+    };
+  });
+}
+
 function MaintenanceChart({
   points,
   fit,
@@ -272,7 +360,7 @@ function MaintenanceChart({
   weightUnit,
 }: {
   points: MaintenancePoint[];
-  fit: LinearFit;
+  fit: RobustLinearFit;
   tdee: number;
   weightUnit: WeightUnit;
 }) {
@@ -284,27 +372,22 @@ function MaintenanceChart({
   // Include TDEE in x-domain so the marker is always visible even when the
   // intercept falls slightly outside the observed calorie range.
   const xDomain = paddedDomain([...chartPoints.map((point) => point.x), tdee]);
-  const trendlineSegment: ReferenceLineSegment = [
-    {
-      x: xDomain[0],
-      y: toDisplay(fit.slope * xDomain[0] + fit.intercept, weightUnit),
-    },
-    {
-      x: xDomain[1],
-      y: toDisplay(fit.slope * xDomain[1] + fit.intercept, weightUnit),
-    },
-  ];
+  const confidenceBand = buildConfidenceBand(points, fit, xDomain, weightUnit);
   const yDomain = paddedDomain(
     [
       ...chartPoints.map((point) => point.y),
-      ...trendlineSegment.map((point) => Number(point.y)),
+      ...confidenceBand.map((point) => point.y),
+      ...confidenceBand.flatMap((point) => point.band),
     ],
     true,
   );
 
   return (
     <ResponsiveContainer width="100%" height={320}>
-      <ScatterChart margin={{ top: 24, right: 24, left: 4, bottom: 42 }}>
+      <ComposedChart
+        data={chartPoints}
+        margin={{ top: 24, right: 24, left: 4, bottom: 42 }}
+      >
         <CartesianGrid strokeDasharray="4 4" className="stroke-border" />
         <XAxis
           dataKey="x"
@@ -347,10 +430,28 @@ function MaintenanceChart({
           strokeOpacity={0.5}
           strokeDasharray="4 4"
         />
-        <ReferenceLine
-          segment={trendlineSegment}
+        <Area
+          data={confidenceBand}
+          dataKey="band"
+          type="linear"
+          fill="hsl(var(--primary))"
+          fillOpacity={0.12}
+          stroke="none"
+          isAnimationActive={false}
+          tooltipType="none"
+          legendType="none"
+        />
+        <Line
+          data={confidenceBand}
+          dataKey="y"
+          type="linear"
           stroke="hsl(var(--primary))"
           strokeWidth={2}
+          dot={false}
+          activeDot={false}
+          isAnimationActive={false}
+          tooltipType="none"
+          legendType="none"
         />
         <ReferenceDot
           x={tdee}
@@ -372,7 +473,7 @@ function MaintenanceChart({
           fill="hsl(var(--primary))"
           isAnimationActive={false}
         />
-      </ScatterChart>
+      </ComposedChart>
     </ResponsiveContainer>
   );
 }
@@ -384,6 +485,11 @@ function TdeeCard({
   fetching: boolean;
   estimate: EstimateResult;
 }) {
+  const ciHalfWidth =
+    estimate.fit != null && Number.isFinite(estimate.fit.seXIntercept)
+      ? roundToNearestTen(1.96 * estimate.fit.seXIntercept)
+      : null;
+
   return (
     <Card>
       <CardContent className="pt-6">
@@ -398,18 +504,28 @@ function TdeeCard({
             <p className="text-xs uppercase tracking-widest text-muted-foreground mb-2">
               Estimated maintenance
             </p>
-            {estimate.isValid && estimate.tdee != null ? (
+            {estimate.isValid &&
+            estimate.tdee != null &&
+            estimate.fit != null &&
+            ciHalfWidth != null ? (
               <>
                 <p className="text-4xl font-bold">
-                  ~{estimate.tdee.toLocaleString()}{" "}
+                  ~{estimate.tdee.toLocaleString()} ±{" "}
+                  {ciHalfWidth.toLocaleString()}{" "}
                   <span className="text-base font-normal text-muted-foreground">
-                    kcal/day
+                    kcal (95% CI)
                   </span>
                 </p>
                 <p className="text-sm text-muted-foreground mt-2">
                   Based on {estimate.points.length} weeks · R² ={" "}
-                  {estimate.fit?.r2.toFixed(2)}
+                  {estimate.fit.r2.toFixed(2)} · Weekly noise: ±
+                  {estimate.fit.residualSd.toFixed(1)} lbs
                 </p>
+                {ciHalfWidth > 600 ? (
+                  <p className="text-sm text-amber-500 mt-1">
+                    Estimate is uncertain — keep logging for a sharper read.
+                  </p>
+                ) : null}
               </>
             ) : (
               <>
