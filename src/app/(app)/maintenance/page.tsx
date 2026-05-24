@@ -224,8 +224,10 @@ function WeightUnitToggle({
         kg
       </span>
       <button
+        type="button"
         role="switch"
         aria-checked={weightUnit === "lbs"}
+        aria-label="Toggle weight unit between kilograms and pounds"
         onClick={() => setWeightUnit(weightUnit === "kg" ? "lbs" : "kg")}
         className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
           weightUnit === "lbs" ? "bg-primary" : "bg-muted-foreground/30"
@@ -260,7 +262,12 @@ function MaintenanceChart({
     y: toDisplay(point.y, weightUnit),
     yLbs: point.y,
   }));
-  const xDomain = paddedDomain(chartPoints.map((point) => point.x));
+  // Include TDEE in x-domain so the marker is always visible even when the
+  // intercept falls slightly outside the observed calorie range.
+  const xDomain = paddedDomain([
+    ...chartPoints.map((point) => point.x),
+    tdee,
+  ]);
   const trendlineSegment: ReferenceLineSegment = [
     {
       x: xDomain[0],
@@ -435,9 +442,10 @@ function ChartCard({
             weightUnit={weightUnit}
           />
         ) : (
-          <div className="flex items-center justify-center h-64 text-muted-foreground text-sm">
-            Need at least 3 weeks of paired calorie + weight data to estimate
-            maintenance. Keep logging.
+          <div className="flex items-center justify-center h-64 px-6 text-center text-muted-foreground text-sm">
+            {estimate.points.length >= 3
+              ? "Data is too noisy to estimate maintenance right now. Keep logging for a clearer trend."
+              : "Need at least 3 weeks of paired calorie + weight data to estimate maintenance. Keep logging."}
           </div>
         )}
       </CardContent>
