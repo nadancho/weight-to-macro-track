@@ -2,15 +2,13 @@
 
 import { useMemo, useState } from "react";
 
-import { macrosToCalories } from "@/app/lib/utils/calories";
 import {
-  huberLinearRegression,
-  type RobustLinearFit,
-} from "@/app/lib/utils/regression";
-import {
-  formatWeekRange,
-  isoWeekStart,
-} from "@/app/lib/utils/week-format";
+  buildMaintenanceEstimate,
+  roundToNearestTen,
+  type EstimateResult,
+  type MaintenancePoint,
+} from "@/app/lib/utils/maintenance-stats";
+import type { RobustLinearFit } from "@/app/lib/utils/regression";
 import type { LogEntry } from "@/components/dashboard/stats-view";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -32,6 +30,7 @@ import type {
   NameType,
   ValueType,
 } from "recharts/types/component/DefaultTooltipContent";
+import type { ScatterShapeProps } from "recharts/types/util/ScatterUtils";
 
 type WeightUnit = "kg" | "lbs";
 const LBS_TO_KG = 0.453592;
@@ -43,31 +42,9 @@ const toDisplay = (lbs: number, unit: WeightUnit): number =>
 const toDisplayDelta = (lbs: number, unit: WeightUnit): number =>
   unit === "kg" ? lbs * LBS_TO_KG : lbs;
 
-type MaintenancePoint = {
-  x: number;
-  y: number;
-  label: string;
-  weekKey: string;
-};
-
 type MaintenanceChartDatum = MaintenancePoint & {
   yLbs: number;
-};
-
-type WeekBucket = {
-  label: string;
-  weekKey: string;
-  weekStart: string;
-  calories: number[];
-  weights: number[];
-};
-
-type EstimateResult = {
-  points: MaintenancePoint[];
-  fit: RobustLinearFit | null;
-  tdee: number | null;
-  isValid: boolean;
-  invalidSubtitle: string;
+  huberWeight: number;
 };
 
 type ConfidenceBandDatum = {
@@ -81,124 +58,9 @@ type MaintenanceViewProps = {
   fetching: boolean;
 };
 
-function hasMacro(log: LogEntry): boolean {
-  return log.carbs_g != null || log.protein_g != null || log.fat_g != null;
-}
-
-function mean(values: number[]): number | undefined {
-  return values.length
-    ? values.reduce((total, value) => total + value, 0) / values.length
-    : undefined;
-}
-
-function shiftLocalDate(dateStr: string, days: number): string {
-  const [year, month, day] = dateStr.split("-").map(Number);
-  const date = new Date(year, month - 1, day + days);
-  const shiftedYear = date.getFullYear();
-  const shiftedMonth = String(date.getMonth() + 1).padStart(2, "0");
-  const shiftedDay = String(date.getDate()).padStart(2, "0");
-  return `${shiftedYear}-${shiftedMonth}-${shiftedDay}`;
-}
-
-function buildTimeDecayWeights(count: number): number[] {
-  const halfLifeWeeks = 8;
-  const mostRecentIndex = count - 1;
-
-  return Array.from({ length: count }, (_, index) =>
-    Math.exp(-((mostRecentIndex - index) / halfLifeWeeks) * Math.log(2)),
-  );
-}
-
-function buildMaintenancePoints(logs: LogEntry[]): MaintenancePoint[] {
-  const buckets = new Map<string, WeekBucket>();
-
-  for (const log of [...logs].sort((a, b) => a.date.localeCompare(b.date))) {
-    const weekStart = isoWeekStart(log.date);
-    const label = formatWeekRange(weekStart);
-    const weekKey = weekStart;
-    const bucket =
-      buckets.get(weekKey) ??
-      {
-        label,
-        weekKey,
-        weekStart,
-        calories: [],
-        weights: [],
-      };
-
-    if (hasMacro(log)) {
-      bucket.calories.push(
-        macrosToCalories(log.carbs_g, log.protein_g, log.fat_g),
-      );
-    }
-
-    if (log.weight != null) {
-      bucket.weights.push(log.weight);
-    }
-
-    buckets.set(weekKey, bucket);
-  }
-
-  const sortedBuckets = Array.from(buckets.values()).sort((a, b) =>
-    a.weekStart.localeCompare(b.weekStart),
-  );
-  const averageWeightsByWeek = new Map(
-    sortedBuckets.flatMap((bucket) => {
-      const avgWeight = mean(bucket.weights);
-      return avgWeight == null ? [] : [[bucket.weekKey, avgWeight] as const];
-    }),
-  );
-
-  return sortedBuckets.flatMap((bucket) => {
-    const avgCalories = mean(bucket.calories);
-    const avgWeight = averageWeightsByWeek.get(bucket.weekKey);
-    const previousAvgWeight = averageWeightsByWeek.get(
-      shiftLocalDate(bucket.weekStart, -7),
-    );
-    const weightChange =
-      avgWeight != null && previousAvgWeight != null
-        ? avgWeight - previousAvgWeight
-        : undefined;
-
-    if (avgCalories == null || weightChange == null) return [];
-
-    return [
-      {
-        x: avgCalories,
-        y: weightChange,
-        label: bucket.label,
-        weekKey: bucket.weekKey,
-      },
-    ];
-  });
-}
-
-function roundToNearestTen(value: number): number {
-  return Math.round(value / 10) * 10;
-}
-
-function buildEstimate(logs: LogEntry[]): EstimateResult {
-  const points = buildMaintenancePoints(logs);
-  const regressionPoints = points.map((point) => ({ x: point.x, y: point.y }));
-  const fit = huberLinearRegression(regressionPoints, {
-    pointWeights: buildTimeDecayWeights(points.length),
-  });
-  const hasEnoughData = points.length >= 3;
-  const hasPositiveSlope = fit !== null && fit.slope > 0;
-  // -intercept/slope can land at a negative or absurd value when every logged
-  // week is on the same side of maintenance. Treat those as "too noisy" too.
-  const rawTdee = fit && fit.slope !== 0 ? -fit.intercept / fit.slope : null;
-  const hasPlausibleTdee =
-    rawTdee !== null && Number.isFinite(rawTdee) && rawTdee > 0;
-  const isValid = hasEnoughData && hasPositiveSlope && hasPlausibleTdee;
-  const tdee = isValid && rawTdee !== null ? roundToNearestTen(rawTdee) : null;
-  const invalidSubtitle =
-    hasEnoughData && fit !== null && !(hasPositiveSlope && hasPlausibleTdee)
-      ? "Data is too noisy to estimate; keep logging for a clearer trend"
-      : "Need at least 3 weeks of paired calorie + weight data";
-
-  return { points, fit, tdee, isValid, invalidSubtitle };
-}
+const OUTLIER_WEIGHT_THRESHOLD = 0.7;
+const POINT_FILL = "hsl(var(--primary))";
+const OUTLIER_STROKE = "hsl(var(--amber-500, 38 92% 50%))";
 
 function paddedDomain(values: number[], includeZero = false): [number, number] {
   const finiteValues = values.filter(Number.isFinite);
@@ -222,6 +84,45 @@ function formatSigned(value: number): string {
   return `${value > 0 ? "+" : ""}${value.toFixed(1)}`;
 }
 
+function canRenderEstimateChart(
+  estimate: EstimateResult,
+): estimate is EstimateResult & { fit: RobustLinearFit } {
+  const rawTdee =
+    estimate.fit != null && estimate.fit.slope !== 0
+      ? -estimate.fit.intercept / estimate.fit.slope
+      : null;
+
+  return (
+    estimate.points.length >= 3 &&
+    estimate.fit != null &&
+    estimate.fit.slope > 0 &&
+    rawTdee != null &&
+    Number.isFinite(rawTdee) &&
+    rawTdee > 0
+  );
+}
+
+function NormalPointShape({ cx, cy }: ScatterShapeProps) {
+  if (typeof cx !== "number" || typeof cy !== "number") return null;
+
+  return <circle cx={cx} cy={cy} r={4} fill={POINT_FILL} />;
+}
+
+function OutlierPointShape({ cx, cy }: ScatterShapeProps) {
+  if (typeof cx !== "number" || typeof cy !== "number") return null;
+
+  return (
+    <circle
+      cx={cx}
+      cy={cy}
+      r={6}
+      fill={POINT_FILL}
+      stroke={OUTLIER_STROKE}
+      strokeWidth={2}
+    />
+  );
+}
+
 function isMaintenanceChartDatum(value: unknown): value is MaintenanceChartDatum {
   if (typeof value !== "object" || value == null) return false;
   const candidate = value as Record<string, unknown>;
@@ -230,6 +131,7 @@ function isMaintenanceChartDatum(value: unknown): value is MaintenanceChartDatum
     typeof candidate.x === "number" &&
     typeof candidate.y === "number" &&
     typeof candidate.yLbs === "number" &&
+    typeof candidate.huberWeight === "number" &&
     typeof candidate.label === "string" &&
     typeof candidate.weekKey === "string"
   );
@@ -262,6 +164,12 @@ function MaintenanceTooltip({
           {formatSigned(datum.y)} {unit}
         </span>
       </div>
+      {datum.huberWeight < OUTLIER_WEIGHT_THRESHOLD ? (
+        <p className="text-amber-500">
+          Outlier week — downweighted in fit (Huber weight:{" "}
+          {datum.huberWeight.toFixed(2)})
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -356,22 +264,36 @@ function buildConfidenceBand(
 function MaintenanceChart({
   points,
   fit,
+  huberWeights,
   tdee,
+  trustPasses,
   weightUnit,
 }: {
   points: MaintenancePoint[];
   fit: RobustLinearFit;
-  tdee: number;
+  huberWeights: number[];
+  tdee: number | null;
+  trustPasses: boolean;
   weightUnit: WeightUnit;
 }) {
-  const chartPoints: MaintenanceChartDatum[] = points.map((point) => ({
+  const chartPoints: MaintenanceChartDatum[] = points.map((point, index) => ({
     ...point,
     y: toDisplay(point.y, weightUnit),
     yLbs: point.y,
+    huberWeight: huberWeights[index] ?? 1,
   }));
-  // Include TDEE in x-domain so the marker is always visible even when the
+  const normalPoints = chartPoints.filter(
+    (point) => point.huberWeight >= OUTLIER_WEIGHT_THRESHOLD,
+  );
+  const outlierPoints = chartPoints.filter(
+    (point) => point.huberWeight < OUTLIER_WEIGHT_THRESHOLD,
+  );
+  // Include trusted TDEE in x-domain so the marker stays visible when the
   // intercept falls slightly outside the observed calorie range.
-  const xDomain = paddedDomain([...chartPoints.map((point) => point.x), tdee]);
+  const xDomain = paddedDomain([
+    ...chartPoints.map((point) => point.x),
+    ...(trustPasses && tdee != null ? [tdee] : []),
+  ]);
   const confidenceBand = buildConfidenceBand(points, fit, xDomain, weightUnit);
   const yDomain = paddedDomain(
     [
@@ -447,30 +369,41 @@ function MaintenanceChart({
           type="linear"
           stroke="hsl(var(--primary))"
           strokeWidth={2}
+          strokeOpacity={trustPasses ? 1 : 0.4}
           dot={false}
           activeDot={false}
           isAnimationActive={false}
           tooltipType="none"
           legendType="none"
         />
-        <ReferenceDot
-          x={tdee}
-          y={0}
-          r={6}
-          fill="hsl(var(--primary))"
-          stroke="hsl(var(--background))"
-          strokeWidth={2}
-          label={{
-            value: `${tdee.toLocaleString()} kcal`,
-            position: "top",
-            fill: "hsl(var(--foreground))",
-            fontSize: 12,
-          }}
+        {trustPasses && tdee != null ? (
+          <ReferenceDot
+            x={tdee}
+            y={0}
+            r={6}
+            fill="hsl(var(--primary))"
+            stroke="hsl(var(--background))"
+            strokeWidth={2}
+            label={{
+              value: `${tdee.toLocaleString()} kcal`,
+              position: "top",
+              fill: "hsl(var(--foreground))",
+              fontSize: 12,
+            }}
+          />
+        ) : null}
+        <Scatter
+          data={normalPoints}
+          dataKey="y"
+          fill={POINT_FILL}
+          shape={NormalPointShape}
+          isAnimationActive={false}
         />
         <Scatter
-          data={chartPoints}
+          data={outlierPoints}
           dataKey="y"
-          fill="hsl(var(--primary))"
+          fill={POINT_FILL}
+          shape={OutlierPointShape}
           isAnimationActive={false}
         />
       </ComposedChart>
@@ -486,8 +419,8 @@ function TdeeCard({
   estimate: EstimateResult;
 }) {
   const ciHalfWidth =
-    estimate.fit != null && Number.isFinite(estimate.fit.seXIntercept)
-      ? roundToNearestTen(1.96 * estimate.fit.seXIntercept)
+    estimate.trust.ciHalfWidth != null
+      ? roundToNearestTen(estimate.trust.ciHalfWidth)
       : null;
 
   return (
@@ -566,11 +499,13 @@ function ChartCard({
       <CardContent>
         {fetching ? (
           <Skeleton className="h-[320px] w-full" />
-        ) : estimate.isValid && estimate.fit !== null && estimate.tdee !== null ? (
+        ) : canRenderEstimateChart(estimate) ? (
           <MaintenanceChart
             points={estimate.points}
             fit={estimate.fit}
+            huberWeights={estimate.huberWeights}
             tdee={estimate.tdee}
+            trustPasses={estimate.trust.passes}
             weightUnit={weightUnit}
           />
         ) : (
@@ -587,7 +522,7 @@ function ChartCard({
 
 export function MaintenanceView({ logs, fetching }: MaintenanceViewProps) {
   const [weightUnit, setWeightUnit] = useState<WeightUnit>("lbs");
-  const estimate = useMemo(() => buildEstimate(logs), [logs]);
+  const estimate = useMemo(() => buildMaintenanceEstimate(logs), [logs]);
 
   return (
     <div className="space-y-6">
