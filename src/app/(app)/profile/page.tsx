@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PinInput } from "@/components/ui/pin-input";
 import { ThemePicker } from "@/components/theme-picker";
-import { CalendarDays, KeyRound, LogIn, LogOut, Save } from "lucide-react";
+import { CalendarDays, KeyRound, LogIn, LogOut, Save, TrendingUp } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -19,6 +19,7 @@ type Profile = {
   id: string;
   display_name: string | null;
   week_start: number;
+  show_weight_delta: boolean;
   created_at: string;
   updated_at: string;
 };
@@ -136,6 +137,19 @@ export default function ProfilePage() {
     router.refresh();
   };
 
+  const handleToggleWeightDelta = async () => {
+    if (!profile) return;
+    const newValue = !profile.show_weight_delta;
+    setProfile({ ...profile, show_weight_delta: newValue });
+    await fetch("/api/profile", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ show_weight_delta: newValue }),
+    });
+    router.refresh();
+  };
+
   return (
     <div className="space-y-6 max-w-md">
     <ThemePicker />
@@ -162,6 +176,35 @@ export default function ProfilePage() {
               className={cn(
                 "inline-block size-4 rounded-full bg-background shadow-sm transition-transform",
                 profile?.week_start === 0 ? "translate-x-5" : "translate-x-0.5"
+              )}
+            />
+          </div>
+        </button>
+      </CardContent>
+    </Card>
+    <Card>
+      <CardContent className="py-4">
+        <button
+          type="button"
+          onClick={handleToggleWeightDelta}
+          className="flex w-full items-center justify-between gap-3 active:scale-[0.98] transition-transform"
+        >
+          <div className="flex items-center gap-2">
+            <TrendingUp className="size-5 text-muted-foreground" aria-hidden />
+            <span className="text-sm font-medium">Show weight change indicator</span>
+          </div>
+          <div
+            className={cn(
+              "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border-2 border-transparent transition-colors",
+              profile?.show_weight_delta
+                ? "bg-primary"
+                : "bg-muted"
+            )}
+          >
+            <span
+              className={cn(
+                "inline-block size-4 rounded-full bg-background shadow-sm transition-transform",
+                profile?.show_weight_delta ? "translate-x-5" : "translate-x-0.5"
               )}
             />
           </div>

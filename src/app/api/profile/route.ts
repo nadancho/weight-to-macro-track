@@ -7,6 +7,7 @@ const patchBodySchema = z.object({
   display_name: z.string().min(1).optional(),
   theme: z.string().optional(),
   week_start: z.number().int().min(0).max(1).optional(),
+  show_weight_delta: z.boolean().optional(),
 });
 
 export async function GET() {

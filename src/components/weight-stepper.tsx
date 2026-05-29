@@ -21,6 +21,8 @@ type WeightStepperProps = {
   previousDayWeight: number | null;
   previousLabel?: string;
   loading?: boolean;
+  /** When false, the day-over-day weight change indicator is hidden. */
+  showDelta?: boolean;
 };
 
 export function WeightStepper({
@@ -29,6 +31,7 @@ export function WeightStepper({
   previousDayWeight,
   previousLabel = "Yesterday",
   loading,
+  showDelta = true,
 }: WeightStepperProps) {
   const [editing, setEditing] = useState(false);
   const [editText, setEditText] = useState("");
@@ -183,17 +186,10 @@ export function WeightStepper({
         </button>
       </div>
 
-      {/* Delta badge */}
+      {/* Delta badge — fixed height so toggling visibility never shifts layout */}
       <div className="text-center h-5">
-        {delta !== null && delta !== 0 && (
-          <span
-            className={cn(
-              "inline-flex items-center gap-0.5 text-xs font-medium",
-              delta > 0
-                ? "text-red-500 dark:text-red-400"
-                : "text-green-500 dark:text-green-400"
-            )}
-          >
+        {showDelta && delta !== null && delta !== 0 && (
+          <span className="inline-flex items-center gap-0.5 text-xs font-medium text-foreground">
             {delta > 0 ? "↑" : "↓"} {formatWeight(Math.abs(delta))} lbs
           </span>
         )}

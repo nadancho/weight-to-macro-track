@@ -22,9 +22,11 @@ export default async function AppLayout({
   const profile = session ? await getProfile() : null;
   const initialTheme = (profile as { theme?: string } | null)?.theme ?? "cottagecore";
   const weekStartsOn = ((profile as { week_start?: number } | null)?.week_start ?? 1) as 0 | 1;
+  const showWeightDelta =
+    (profile as { show_weight_delta?: boolean } | null)?.show_weight_delta ?? true;
   return (
     <AuthProvider initialAuth={!!session}>
-    <UserPrefsProvider weekStartsOn={weekStartsOn}>
+    <UserPrefsProvider weekStartsOn={weekStartsOn} showWeightDelta={showWeightDelta}>
     <WoodlandThemeProvider initialThemeId={initialTheme}>
     <LogCacheProvider>
     <div className="min-h-screen bg-background text-foreground">

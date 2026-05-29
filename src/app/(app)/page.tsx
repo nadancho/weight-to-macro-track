@@ -33,7 +33,7 @@ export default function HomePage() {
   const router = useRouter();
   const { authResolved, isAuthenticated, setAuth, userId } = useAuth();
   const { getLog, getLogsByRange, saveLog } = useLogCache();
-  const { weekStartsOn } = useUserPrefs();
+  const { weekStartsOn, showWeightDelta } = useUserPrefs();
   const [date, setDate] = useState(todayISO);
   const [calendarMonth, setCalendarMonth] = useState(() => new Date());
   const [streak, setStreak] = useState<number | null>(null);
@@ -303,6 +303,7 @@ export default function HomePage() {
             <WeightStepper
               value={weight}
               onChange={setWeight}
+              showDelta={showWeightDelta}
               previousDayWeight={prevWeight?.weight ?? null}
               previousLabel={
                 prevWeight
